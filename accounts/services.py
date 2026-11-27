@@ -1,13 +1,9 @@
 import secrets
-
 from django.db import transaction
 from django.utils import timezone
 from rest_framework_simplejwt.tokens import RefreshToken
-
 from .email_service import EmailService
-
 from .models import User
-
 
 class AccountService:
 

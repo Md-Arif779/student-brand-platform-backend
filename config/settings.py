@@ -54,6 +54,10 @@ INSTALLED_APPS = [
     "accounts",
     "students",
     "brands",
+    "packages",
+    "gigs",
+    "contracts",
+    "submissions",
 
 ]
 

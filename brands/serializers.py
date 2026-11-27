@@ -11,42 +11,39 @@ class BrandProfileSerializer(serializers.ModelSerializer):
             "id",
             "company_name",
             "logo",
+            "cover_image",
             "description",
             "website",
             "industry",
             "contact_person",
             "contact_phone",
             "business_address",
-            "verification_status",
-            "rejection_reason",
-            "submitted_at",
-            "reviewed_at",
+
+            # Additional Business Information
+            "company_email",
+            "company_size",
+            "founded_year",
+            "company_type",
+            "country",
+            "city",
+            "facebook_url",
+            "linkedin_url",
+
             "created_at",
             "updated_at",
         ]
         read_only_fields = [
             "id",
-            "verification_status",
-            "rejection_reason",
-            "submitted_at",
-            "reviewed_at",
             "created_at",
             "updated_at",
         ]
 
+    def validate_company_name(self, value):
+        value = value.strip()
 
+        if not value:
+            raise serializers.ValidationError(
+                "Company name cannot be empty."
+            )
 
-class BrandVerificationReviewSerializer(serializers.Serializer):
-    decision = serializers.ChoiceField(
-        choices=[
-            BrandProfile.VerificationStatus.APPROVED,
-            BrandProfile.VerificationStatus.REJECTED,
-            BrandProfile.VerificationStatus.RESUBMIT_REQUIRED,
-        ]
-    )
-    rejection_reason = serializers.CharField(
-        required=False,
-        allow_blank=True,
-        default="",
-    )
-
+        return value
