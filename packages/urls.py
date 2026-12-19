@@ -4,6 +4,7 @@ from .views import (
     PackageListCreateAPIView,
     PackageDetailAPIView,
     BrandSubscriptionListCreateAPIView,
+    AdminSubscriptionListAPIView,
 )
 
 urlpatterns = [
@@ -22,4 +23,9 @@ urlpatterns = [
         BrandSubscriptionListCreateAPIView.as_view(),
         name="brand-subscriptions",
     ),
+    path(
+    "admin/subscriptions/",
+    AdminSubscriptionListAPIView.as_view(),
+    name="admin-subscription-list",
+),
 ]

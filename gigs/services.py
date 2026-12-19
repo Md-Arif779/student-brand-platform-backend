@@ -3,7 +3,8 @@ from django.db import transaction
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from contracts.services import ContractService
-
+from commissions.services import CommissionService
+from notifications.services import NotificationService
 from .models import (
     Gig,
     GigCategory,
@@ -96,32 +97,77 @@ class GigService:
 
     
     
+    
     @staticmethod
     @transaction.atomic
     def create_gig(brand, validated_data):
 
-        active_subscription = GigService.get_active_subscription(brand)
+        gig_type = validated_data.pop(
+            "gig_type",
+            "INDIVIDUAL",
+        )
 
-        subscription = Subscription.objects.select_for_update().filter(
-            id=active_subscription.id,
-            brand=brand,
-            status="ACTIVE",
-            start_at__lte=timezone.now(),
-            end_at__gt=timezone.now(),
-        ).first()
+        subscription = None
 
-        if not subscription:
-            raise ValidationError(
-                "Your active subscription has expired or is unavailable."
+        # Membership GIG validation
+        if gig_type == "MEMBERSHIP":
+
+            active_subscription = (
+                GigService.get_active_subscription(brand)
             )
 
-        GigService.validate_gig_quota(subscription)
+            subscription = (
+                Subscription.objects
+                .select_for_update()
+                .filter(
+                    id=active_subscription.id,
+                    brand=brand,
+                    status="ACTIVE",
+                    start_at__lte=timezone.now(),
+                    end_at__gt=timezone.now(),
+                )
+                .first()
+            )
 
-        # Extract nested deliverables before creating the GIG.
-        deliverables_data = validated_data.pop("deliverables_list", [])
+            if not subscription:
+                raise ValidationError(
+                    "Your active subscription has expired or is unavailable."
+                )
 
+            GigService.validate_gig_quota(subscription)
+
+            # Reserve quota for unpaid draft Membership GIGs.
+            reserved_gigs = Gig.objects.filter(
+                subscription=subscription,
+                gig_type="MEMBERSHIP",
+                status="DRAFT",
+            ).count()
+
+            if (
+                subscription.gig_limit is not None
+                and subscription.gigs_used + reserved_gigs
+                >= subscription.gig_limit
+            ):
+                raise ValidationError(
+                    "Your GIG creation quota has been exhausted."
+                )
+
+        elif gig_type != "INDIVIDUAL":
+            raise ValidationError(
+                "Invalid GIG type."
+            )
+
+        # Extract structured deliverables.
+        deliverables_data = validated_data.pop(
+            "deliverables_list",
+            [],
+        )
+
+        # Create GIG as DRAFT.
         gig = Gig.objects.create(
             brand=brand,
+            gig_type=gig_type,
+            subscription=subscription,
             **validated_data,
         )
 
@@ -134,11 +180,9 @@ class GigService:
             for item in deliverables_data
         ])
 
-        subscription.gigs_used += 1
-        subscription.save(update_fields=[
-            "gigs_used",
-            "updated_at",
-        ])
+        # IMPORTANT:
+        # Do not increment subscription.gigs_used here.
+        # Quota will be consumed after successful GIG funding.
 
         return gig
 
@@ -461,6 +505,8 @@ class GigApplicationService:
                 "This GIG is not available for applications."
             )
 
+        # Require an active commission rate before application.
+        commission_setting = CommissionService.get_active_rate(gig)
         # Verify student university verification.
         verification = getattr(
             student,
@@ -507,11 +553,23 @@ class GigApplicationService:
                 "You have already applied for this GIG."
             )
 
-        return GigApplication.objects.create(
+        application = GigApplication.objects.create(
             gig=gig,
             student=student,
             cover_letter=cover_letter,
+            commission_rate=commission_setting.rate,
         )
+
+        NotificationService.create_notification(
+            recipient=gig.brand.user,
+            notification_type="APPLICATION",
+            title="New GIG Application",
+            message=f"A student has applied for your GIG: {gig.title}.",
+            related_object_type="GIG_APPLICATION",
+            related_object_id=application.id,
+        )
+
+        return application
 
     @staticmethod
     def get_student_applications(student):
@@ -519,6 +577,7 @@ class GigApplicationService:
             student=student
         ).select_related(
             "gig",
+            
             "gig__brand",
             "gig__category",
         )
@@ -560,6 +619,15 @@ class GigApplicationService:
         application.status = "SHORTLISTED"
         application.save(
             update_fields=["status", "updated_at"]
+        )
+
+        NotificationService.create_notification(
+            recipient=application.student.user,
+            notification_type="SHORTLIST",
+            title="You Have Been Shortlisted",
+            message=f"You have been shortlisted for the GIG: {application.gig.title}.",
+            related_object_type="GIG_APPLICATION",
+            related_object_id=application.id,
         )
 
         return application
@@ -652,6 +720,24 @@ class AdminGigHiringService:
             # Create a contract for the hired application.
             ContractService.create_contract_for_application(application)
 
+            NotificationService.create_notification(
+                recipient=application.student.user,
+                notification_type="HIRE",
+                title="Congratulations! You Have Been Hired",
+                message=f"You have been hired for the GIG: {application.gig.title}.",
+                related_object_type="GIG_APPLICATION",
+                related_object_id=application.id,
+            )
+
+        else:
+            NotificationService.create_notification(
+                recipient=application.student.user,
+                notification_type="REJECTION",
+                title="GIG Hiring Decision",
+                message=f"Your application for the GIG '{application.gig.title}' was not selected. Note: {note}",
+                related_object_type="GIG_APPLICATION",
+                related_object_id=application.id,
+            )
 
         return application
 

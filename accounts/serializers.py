@@ -175,3 +175,58 @@ class ResetPasswordSerializer(serializers.Serializer):
             )
 
         return attrs
+
+
+class AdminUserListSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "phone",
+            "role",
+            "is_active",
+            "is_verified",
+            "date_joined",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class AdminUserDetailSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "email",
+            "phone",
+            "role",
+            "is_active",
+            "is_verified",
+            "is_staff",
+            "date_joined",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class AdminUserStatusSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ["is_active"]
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        target_user = self.instance
+
+        if target_user.role == User.Role.ADMIN:
+            raise serializers.ValidationError(
+                "Admin account status cannot be changed through this endpoint."
+            )
+
+        if request and request.user.pk == target_user.pk:
+            raise serializers.ValidationError(
+                "You cannot change your own account status."
+            )
+
+        return attrs

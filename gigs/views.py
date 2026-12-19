@@ -1,7 +1,9 @@
-
+from django.db.models import Prefetch, Q
+from commissions.models import CommissionSetting
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.shortcuts import get_object_or_404
-
+from django.db.models import Prefetch
+from commissions.models import CommissionSetting
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
@@ -15,6 +17,7 @@ from .models import (
     Gig,
     GigCategory,
     GigApplication,
+    GigModerationHistory,
 )
 
 from .serializers import (
@@ -798,3 +801,337 @@ class AdminGigHiringAPIView(APIView):
 
         except DjangoValidationError as error:
             return service_error_response(error)
+
+
+
+
+class PublicGigListAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+
+        gigs = Gig.objects.filter(
+            status="PUBLISHED",
+            commission_settings__is_active=True,
+        ).distinct().select_related(
+            "brand",
+            "category",
+        ).prefetch_related(
+            "deliverables_list",
+            Prefetch(
+                "commission_settings",
+                queryset=CommissionSetting.objects.filter(
+                    is_active=True
+                ),
+            ),
+        )
+
+        serializer = GigSerializer(
+            gigs,
+            many=True,
+            context={"request": request},
+        )
+
+        return Response({
+            "success": True,
+            "message": "Published GIGs retrieved successfully.",
+            "data": serializer.data,
+        })
+
+
+class PublicGigDetailAPIView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, pk):
+
+        gig = get_object_or_404(
+            Gig.objects.select_related(
+                "brand",
+                "category",
+            ).prefetch_related(
+                "deliverables_list",
+                Prefetch(
+                    "commission_settings",
+                    queryset=CommissionSetting.objects.filter(
+                        is_active=True
+                    ),
+                ),
+            ),
+            pk=pk,
+            status="PUBLISHED",
+            commission_settings__is_active=True,
+        )
+
+        serializer = GigSerializer(
+            gig,
+            context={"request": request},
+        )
+
+        return Response({
+            "success": True,
+            "message": "GIG details retrieved successfully.",
+            "data": serializer.data,
+        })
+
+
+class AdminGigListAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+
+        if not is_admin_user(request.user):
+            return Response({
+                "success": False,
+                "message": "Only administrators can access all GIGs.",
+                "data": None,
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        gigs = (
+            Gig.objects
+            .select_related("brand", "category")
+            .prefetch_related("deliverables_list")
+            .all()
+            .order_by("-created_at")
+        )
+
+        # Status filter
+        status_filter = request.query_params.get("status")
+
+        if status_filter and status_filter.upper() != "ALL":
+            gigs = gigs.filter(status=status_filter.upper())
+
+        # Search filter
+        search = request.query_params.get("search", "").strip()
+
+        if search:
+            gigs = gigs.filter(
+                Q(title__icontains=search)
+                | Q(brand__company_name__icontains=search)
+                | Q(category__name__icontains=search)
+                | Q(id__icontains=search)
+            )
+
+        serializer = GigSerializer(
+            gigs,
+            many=True,
+            context={"request": request},
+        )
+
+        return Response({
+            "success": True,
+            "message": "All GIGs retrieved successfully.",
+            "count": gigs.count(),
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+class AdminGigDetailAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+
+        if not is_admin_user(request.user):
+            return Response({
+                "success": False,
+                "message": "Only administrators can access GIG details.",
+                "data": None,
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        gig = get_object_or_404(
+            Gig.objects
+            .select_related("brand", "category")
+            .prefetch_related("deliverables_list"),
+            pk=pk,
+        )
+
+        serializer = GigSerializer(
+            gig,
+            context={"request": request},
+        )
+
+        return Response({
+            "success": True,
+            "message": "GIG details retrieved successfully.",
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+class AdminGigModerationHistoryAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+
+        if not is_admin_user(request.user):
+            return Response({
+                "success": False,
+                "message": "Only administrators can access GIG moderation history.",
+                "data": None,
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        history = (
+            GigModerationHistory.objects
+            .select_related(
+                "gig",
+                "gig__brand",
+                "performed_by",
+            )
+            .all()
+            .order_by("-created_at")
+        )
+
+        action_filter = request.query_params.get("action", "").strip()
+
+        if action_filter and action_filter.upper() != "ALL":
+            history = history.filter(action=action_filter.upper())
+
+        gig_id = request.query_params.get("gig_id", "").strip()
+
+        if gig_id:
+            if not gig_id.isdigit():
+                return Response({
+                    "success": False,
+                    "message": "GIG ID must be a valid number.",
+                    "data": None,
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            history = history.filter(gig_id=int(gig_id))
+
+        search = request.query_params.get("search", "").strip()
+
+        if search:
+            history = history.filter(
+                Q(gig__title__icontains=search)
+                | Q(gig__brand__company_name__icontains=search)
+                | Q(performed_by__email__icontains=search)
+                | Q(note__icontains=search)
+                | Q(action__icontains=search)
+            )
+
+        serializer = GigModerationHistorySerializer(
+            history,
+            many=True,
+        )
+
+        return Response({
+            "success": True,
+            "message": "GIG moderation history retrieved successfully.",
+            "count": history.count(),
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+class AdminApplicationListAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+
+        if not is_admin_user(request.user):
+            return Response({
+                "success": False,
+                "message": "Only administrators can access applications.",
+                "data": None,
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        applications = (
+            GigApplication.objects
+            .select_related(
+                "gig",
+                "gig__brand",
+                "gig__category",
+                "student",
+                "student__user",
+            )
+            .all()
+            .order_by("-applied_at")
+        )
+
+        # Status filter
+        status_filter = request.query_params.get(
+            "status", ""
+        ).strip()
+
+        if status_filter and status_filter.upper() != "ALL":
+            applications = applications.filter(
+                status=status_filter.upper()
+            )
+
+        # GIG ID filter
+        gig_id = request.query_params.get(
+            "gig_id", ""
+        ).strip()
+
+        if gig_id:
+            if not gig_id.isdigit():
+                return Response({
+                    "success": False,
+                    "message": "GIG ID must be a valid number.",
+                    "data": None,
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            applications = applications.filter(
+                gig_id=int(gig_id)
+            )
+
+        # Search filter
+        search = request.query_params.get(
+            "search", ""
+        ).strip()
+
+        if search:
+            applications = applications.filter(
+                Q(gig__title__icontains=search)
+                | Q(student__user__email__icontains=search)
+                | Q(student__user__phone__icontains=search)
+                | Q(cover_letter__icontains=search)
+            )
+
+        serializer = GigApplicationSerializer(
+            applications,
+            many=True,
+            context={"request": request},
+        )
+
+        return Response({
+            "success": True,
+            "message": "Applications retrieved successfully.",
+            "count": applications.count(),
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+class AdminApplicationDetailAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk):
+
+        if not is_admin_user(request.user):
+            return Response({
+                "success": False,
+                "message": "Only administrators can access application details.",
+                "data": None,
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        application = get_object_or_404(
+            GigApplication.objects.select_related(
+                "gig",
+                "gig__brand",
+                "gig__category",
+                "student",
+                "student__user",
+            ),
+            pk=pk,
+        )
+
+        serializer = GigApplicationSerializer(
+            application,
+            context={"request": request},
+        )
+
+        return Response({
+            "success": True,
+            "message": "Application details retrieved successfully.",
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+

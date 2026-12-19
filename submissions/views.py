@@ -4,7 +4,7 @@ from django.shortcuts import render
 
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
-
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -85,19 +85,38 @@ class WorkSubmissionCreateAPIView(APIView):
         )
 
 
+
 class WorkSubmissionListAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
 
-        if request.user.role == "STUDENT":
-            submissions = WorkSubmission.objects.filter(
+        # Base queryset
+        submissions = WorkSubmission.objects.select_related(
+            "contract",
+            "contract__brand",
+            "contract__student",
+            "submitted_by",
+            "reviewed_by",
+        ).prefetch_related("attachments")
+
+        # ADMIN: All platform submissions
+        if (
+            request.user.is_superuser
+            or request.user.role == "ADMIN"
+        ):
+            pass
+
+        # STUDENT: Only own submissions
+        elif request.user.role == "STUDENT":
+            submissions = submissions.filter(
                 submitted_by=request.user
             )
 
+        # BRAND: Only submissions for own GIGs
         elif request.user.role == "BRAND":
-            submissions = WorkSubmission.objects.filter(
+            submissions = submissions.filter(
                 contract__brand__user=request.user
             )
 
@@ -110,11 +129,32 @@ class WorkSubmissionListAPIView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        submissions = submissions.select_related(
-            "contract",
-            "submitted_by",
-            "reviewed_by",
-        ).prefetch_related("attachments")
+        # Status filter
+        status_filter = request.query_params.get(
+            "status", ""
+        ).strip().upper()
+
+        if status_filter and status_filter != "ALL":
+            submissions = submissions.filter(
+                status=status_filter
+            )
+
+        # Search filter
+        search = request.query_params.get(
+            "search", ""
+        ).strip()
+
+        if search:
+            submissions = submissions.filter(
+                Q(contract__contract_number__icontains=search)
+                | Q(contract__title__icontains=search)
+                | Q(contract__gig__title__icontains=search)
+                | Q(submitted_by__email__icontains=search)
+                | Q(description__icontains=search)
+                | Q(review_note__icontains=search)
+            )
+
+        submissions = submissions.order_by("-submitted_at")
 
         serializer = WorkSubmissionSerializer(
             submissions,
@@ -125,6 +165,7 @@ class WorkSubmissionListAPIView(APIView):
             {
                 "success": True,
                 "message": "Submissions retrieved successfully.",
+                "count": submissions.count(),
                 "data": serializer.data,
             },
             status=status.HTTP_200_OK,
@@ -145,11 +186,20 @@ class WorkSubmissionDetailAPIView(APIView):
             "reviewed_by",
         ).prefetch_related("attachments")
 
-        if request.user.role == "STUDENT":
+        # ADMIN: Can view any submission
+        if (
+            request.user.is_superuser
+            or request.user.role == "ADMIN"
+        ):
+            pass
+
+        # STUDENT: Only own submissions
+        elif request.user.role == "STUDENT":
             submissions = submissions.filter(
                 submitted_by=request.user
             )
 
+        # BRAND: Only submissions for own GIGs
         elif request.user.role == "BRAND":
             submissions = submissions.filter(
                 contract__brand__user=request.user
@@ -179,6 +229,7 @@ class WorkSubmissionDetailAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
 
 
 class WorkSubmissionReviewAPIView(APIView):
@@ -226,3 +277,5 @@ class WorkSubmissionReviewAPIView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+

@@ -17,6 +17,11 @@ from .views import (
     BrandGigApplicantShortlistAPIView,
     BrandGigApplicantEligibilityAPIView,
     AdminGigHiringAPIView,
+    AdminGigListAPIView,
+    AdminGigDetailAPIView,
+    AdminGigModerationHistoryAPIView,
+    AdminApplicationListAPIView,
+    AdminApplicationDetailAPIView,
 )
 
 
@@ -120,4 +125,32 @@ urlpatterns = [
         AdminGigHiringAPIView.as_view(),
         name="admin-application-hiring-decision",
     ),
+    # Admin GIG List and Details
+path(
+    "admin/gigs/",
+    AdminGigListAPIView.as_view(),
+    name="admin-gig-list",
+),
+
+path(
+    "admin/gigs/<int:pk>/",
+    AdminGigDetailAPIView.as_view(),
+    name="admin-gig-detail",
+),
+path(
+    "admin/gig-moderation-history/",
+    AdminGigModerationHistoryAPIView.as_view(),
+    name="admin-gig-moderation-history",
+),
+path(
+    "admin/applications/",
+    AdminApplicationListAPIView.as_view(),
+    name="admin-application-list",
+),
+
+path(
+    "admin/applications/<int:pk>/",
+    AdminApplicationDetailAPIView.as_view(),
+    name="admin-application-detail",
+),
 ]

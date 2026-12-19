@@ -3,7 +3,10 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-
+from django.db.models import Q
+from django.db.models import Q, Count
+from accounts.permissions import IsPlatformAdmin
+from .models import Subscription
 from brands.models import BrandProfile
 
 from .serializers import PackageSerializer, SubscriptionSerializer
@@ -14,13 +17,50 @@ from .services import PackageService, SubscriptionService
 # PACKAGE LIST & CREATE API
 # ==========================================
 
+
 class PackageListCreateAPIView(APIView):
 
     permission_classes = [AllowAny]
 
     def get(self, request):
 
-        packages = PackageService.get_active_packages()
+        # Admin can view all packages
+        is_admin = (
+            request.user.is_authenticated
+            and (
+                request.user.is_superuser
+                or getattr(request.user, "role", None) == "ADMIN"
+            )
+        )
+
+        if is_admin:
+            packages = PackageService.get_all_packages()
+
+            # Active / Inactive filter
+            package_status = request.query_params.get(
+                "status", "ALL"
+            ).strip().upper()
+
+            if package_status == "ACTIVE":
+                packages = packages.filter(is_active=True)
+
+            elif package_status == "INACTIVE":
+                packages = packages.filter(is_active=False)
+
+            # Search by package name or description
+            search = request.query_params.get(
+                "search", ""
+            ).strip()
+
+            if search:
+                packages = packages.filter(
+                    Q(name__icontains=search)
+                    | Q(description__icontains=search)
+                )
+
+        else:
+            # Public and Brand users can only see active packages
+            packages = PackageService.get_active_packages()
 
         serializer = PackageSerializer(
             packages,
@@ -30,6 +70,7 @@ class PackageListCreateAPIView(APIView):
         return Response({
             "success": True,
             "message": "Packages retrieved successfully.",
+            "count": packages.count(),
             "data": serializer.data,
         })
 
@@ -60,6 +101,7 @@ class PackageListCreateAPIView(APIView):
             "message": "Package created successfully.",
             "data": PackageSerializer(package).data,
         }, status=status.HTTP_201_CREATED)
+
 
 
 # ==========================================
@@ -288,3 +330,74 @@ class BrandSubscriptionListCreateAPIView(APIView):
             "message": "Subscription request created. Complete payment to activate it.",
             "data": SubscriptionSerializer(subscription).data,
         }, status=status.HTTP_201_CREATED)
+
+
+# ==========================================
+# ADMIN SUBSCRIPTION LIST API
+# ==========================================
+
+class AdminSubscriptionListAPIView(APIView):
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def get(self, request):
+
+        subscriptions = (
+            Subscription.objects
+            .select_related(
+                "brand",
+                "brand__user",
+                "package",
+            )
+            .all()
+            .order_by("-created_at")
+        )
+
+        # Global status counts
+        status_counts = {
+            item["status"]: item["total"]
+            for item in Subscription.objects.values(
+                "status"
+            ).annotate(total=Count("id"))
+        }
+
+        # Status filter
+        status_filter = request.query_params.get(
+            "status", "ALL"
+        ).strip().upper()
+
+        if status_filter != "ALL":
+            subscriptions = subscriptions.filter(
+                status=status_filter
+            )
+
+        # Search filter
+        search = request.query_params.get(
+            "search", ""
+        ).strip()
+
+        if search:
+            subscriptions = subscriptions.filter(
+                Q(brand__company_name__icontains=search)
+                | Q(brand__user__email__icontains=search)
+                | Q(package__name__icontains=search)
+            )
+
+        serializer = SubscriptionSerializer(
+            subscriptions,
+            many=True,
+        )
+
+        return Response({
+            "success": True,
+            "message": "All subscriptions retrieved successfully.",
+            "count": subscriptions.count(),
+            "status_counts": {
+                "total": sum(status_counts.values()),
+                "pending": status_counts.get("PENDING", 0),
+                "active": status_counts.get("ACTIVE", 0),
+                "expired": status_counts.get("EXPIRED", 0),
+                "cancelled": status_counts.get("CANCELLED", 0),
+            },
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)

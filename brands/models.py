@@ -29,6 +29,10 @@ class BrandProfile(models.Model):
     industry = models.CharField(max_length=120, blank=True)
 
     contact_person = models.CharField(max_length=150, blank=True)
+    contact_person_designation = models.CharField(
+    max_length=150,
+    blank=True,
+    )
     contact_phone = models.CharField(max_length=20, blank=True)
     business_address = models.TextField(blank=True)
     # Additional Business Information
@@ -72,6 +76,7 @@ class BrandProfile(models.Model):
     facebook_url = models.URLField(blank=True)
 
     linkedin_url = models.URLField(blank=True)
+    instagram_url = models.URLField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

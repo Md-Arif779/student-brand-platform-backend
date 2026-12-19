@@ -16,6 +16,7 @@ class BrandProfileSerializer(serializers.ModelSerializer):
             "website",
             "industry",
             "contact_person",
+            "contact_person_designation",
             "contact_phone",
             "business_address",
 
@@ -28,6 +29,7 @@ class BrandProfileSerializer(serializers.ModelSerializer):
             "city",
             "facebook_url",
             "linkedin_url",
+            "instagram_url",
 
             "created_at",
             "updated_at",

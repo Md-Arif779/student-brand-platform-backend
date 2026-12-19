@@ -1,8 +1,17 @@
+
 from django.urls import path
 
-from .views import HelloAPIView
+from .views import (
+   
+    AdminDashboardOverviewAPIView,
+)
 
 
 urlpatterns = [
-    path("hello/", HelloAPIView.as_view(), name="hello"),
+    
+    path(
+        "admin/dashboard/overview/",
+        AdminDashboardOverviewAPIView.as_view(),
+        name="admin-dashboard-overview",
+    ),
 ]

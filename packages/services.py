@@ -9,6 +9,9 @@ class PackageService:
     @staticmethod
     def get_active_packages():
         return Package.objects.filter(is_active=True).order_by("price")
+    @staticmethod
+    def get_all_packages():
+        return Package.objects.all().order_by("price", "name")
 
     @staticmethod
     def get_package_by_id(package_id):
@@ -121,8 +124,19 @@ class SubscriptionService:
     @staticmethod
     @transaction.atomic
     def activate_subscription(subscription):
-        subscription = Subscription.objects.select_for_update().get(
-            id=subscription.id
+        raise ValidationError(
+            "Subscriptions can only be activated after verified payment."
+        )
+
+    
+    @staticmethod
+    @transaction.atomic
+    def activate_after_verified_payment(subscription):
+        subscription = (
+            Subscription.objects
+            .select_for_update()
+            .select_related("package")
+            .get(id=subscription.id)
         )
 
         if subscription.status != "PENDING":
@@ -132,9 +146,6 @@ class SubscriptionService:
 
         now = timezone.now()
 
-        subscription.status = "ACTIVE"
-        subscription.start_at = now
-
         if subscription.package.billing_cycle == "MONTHLY":
             months = 1
         elif subscription.package.billing_cycle == "QUARTERLY":
@@ -142,26 +153,15 @@ class SubscriptionService:
         elif subscription.package.billing_cycle == "YEARLY":
             months = 12
         else:
-            raise ValidationError("Invalid package billing cycle.")
+            raise ValidationError(
+                "Invalid package billing cycle."
+            )
 
-        end_month = subscription.start_at.month - 1 + months
-
-        year = (
-            subscription.start_at.year
-            + end_month // 12
-        )
-
-        month = end_month % 12 + 1
-
-        day = min(
-            subscription.start_at.day,
-            calendar.monthrange(year, month)[1],
-        )
-
-        subscription.end_at = subscription.start_at.replace(
-            year=year,
-            month=month,
-            day=day,
+        subscription.status = "ACTIVE"
+        subscription.start_at = now
+        subscription.end_at = PackageService.add_months(
+            now,
+            months,
         )
 
         subscription.save(
@@ -174,6 +174,7 @@ class SubscriptionService:
         )
 
         return subscription
+
 
 
 class SubscriptionQuotaAdjustmentService:

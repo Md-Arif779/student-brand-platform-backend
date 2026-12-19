@@ -58,6 +58,11 @@ INSTALLED_APPS = [
     "gigs",
     "contracts",
     "submissions",
+    "payments",
+    "payouts",
+    "notifications",
+    "wallets",
+    "commissions",
 
 ]
 
@@ -230,3 +235,29 @@ AUTH_USER_MODEL = "accounts.User"
 
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 DEFAULT_FROM_EMAIL = "noreply@studentbrandplatform.com"
+
+
+# SSLCommerz Configuration
+
+SSLCOMMERZ_STORE_ID = config("SSLCOMMERZ_STORE_ID")
+SSLCOMMERZ_STORE_PASSWORD = config("SSLCOMMERZ_STORE_PASSWORD")
+SSLCOMMERZ_IS_SANDBOX = config(
+    "SSLCOMMERZ_IS_SANDBOX",
+    default=True,
+    cast=bool,
+)
+SSLCOMMERZ_SESSION_TIMEOUT_MINUTES = config(
+    "SSLCOMMERZ_SESSION_TIMEOUT_MINUTES",
+    default=30,
+    cast=int,
+)
+
+FRONTEND_BASE_URL = config(
+    "FRONTEND_BASE_URL",
+    default="http://localhost:5173",
+)
+
+BACKEND_PUBLIC_URL = config(
+    "BACKEND_PUBLIC_URL",
+    default="",
+)

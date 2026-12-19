@@ -7,8 +7,12 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.db import transaction
 
-from .permissions import IsStudent
+from accounts.permissions import IsPlatformAdmin
+from .permissions import IsStudent, IsVerifiedStudent
 
 
 from .models import (
@@ -31,7 +35,11 @@ from .serializers import (
     PortfolioItemSerializer,
     StudentSocialProfileSerializer,
     StudentSocialProfileSerializer,
-    ProfileMediaSerializer
+    ProfileMediaSerializer,
+    StudentEducationSerializer,
+    AdminStudentVerificationSerializer,
+    AdminStudentVerificationReviewSerializer,
+    
 )
 from .services import (
     StudentProfileService,
@@ -562,7 +570,11 @@ class InterestListAPIView(APIView):
 # ==========================================
 
 class StudentSkillsInterestsAPIView(APIView):
-    permission_classes = [IsAuthenticated, IsStudent]
+    permission_classes = [
+        IsAuthenticated,
+        IsStudent,
+        IsVerifiedStudent,
+    ]
 
     def get_student(self, request):
         try:
@@ -630,7 +642,11 @@ class StudentSkillsInterestsAPIView(APIView):
 
 class StudentPortfolioListCreateAPIView(APIView):
 
-    permission_classes = [IsAuthenticated, IsStudent]
+    permission_classes = [
+        IsAuthenticated,
+        IsStudent,
+        IsVerifiedStudent,
+    ]
 
     def get_student(self, request):
         try:
@@ -698,7 +714,11 @@ class StudentPortfolioListCreateAPIView(APIView):
 
 class StudentPortfolioDetailAPIView(APIView):
 
-    permission_classes = [IsAuthenticated, IsStudent]
+    permission_classes = [
+        IsAuthenticated,
+        IsStudent,
+        IsVerifiedStudent,
+    ]
 
     def get_student(self, request):
         try:
@@ -818,7 +838,7 @@ class StudentPortfolioDetailAPIView(APIView):
 # ==========================================
 
 class StudentSocialProfileListCreateAPIView(APIView):
-    permission_classes = [IsAuthenticated, IsStudent]
+    permission_classes = [IsAuthenticated, IsStudent, IsVerifiedStudent]
 
     # --------------------------------------
     # GET: List all social profiles
@@ -897,7 +917,7 @@ class StudentSocialProfileListCreateAPIView(APIView):
 # ==========================================
 
 class StudentSocialProfileDetailAPIView(APIView):
-    permission_classes = [IsAuthenticated, IsStudent]
+    permission_classes = [IsAuthenticated, IsStudent, IsVerifiedStudent]
 
     # --------------------------------------
     # Get profile belonging to current student
@@ -1034,7 +1054,7 @@ class StudentSocialProfileDetailAPIView(APIView):
 
 class StudentProfileMediaAPIView(APIView):
 
-    permission_classes = [IsAuthenticated, IsStudent]
+    permission_classes = [IsAuthenticated, IsStudent, IsVerifiedStudent]
 
     parser_classes = [
         MultiPartParser,
@@ -1231,4 +1251,190 @@ class StudentProfileMediaAPIView(APIView):
             "success": True,
             "message": "Profile media deleted successfully.",
             "data": None,
+        }, status=status.HTTP_200_OK)
+
+# ==========================================
+# ADMIN STUDENT VERIFICATION LIST API
+# ==========================================
+
+class AdminStudentVerificationListAPIView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsPlatformAdmin,
+    ]
+
+    def get(self, request):
+
+        queryset = StudentVerification.objects.select_related(
+            "student",
+            "student__user",
+            "university",
+            "reviewed_by",
+        ).exclude(
+            status=StudentVerification.Status.NOT_SUBMITTED
+        )
+
+        # Status filter
+        status_filter = request.query_params.get("status")
+
+        valid_statuses = [
+            choice[0]
+            for choice in StudentVerification.Status.choices
+            if choice[0] != "NOT_SUBMITTED"
+        ]
+
+        if status_filter and status_filter.upper() in valid_statuses:
+            queryset = queryset.filter(
+                status=status_filter.upper()
+            )
+
+        # Search filter
+        search = request.query_params.get("search", "").strip()
+
+        if search:
+            queryset = queryset.filter(
+                models.Q(student__full_name__icontains=search)
+                | models.Q(student__user__email__icontains=search)
+                | models.Q(student__user__phone__icontains=search)
+                | models.Q(university__name__icontains=search)
+                | models.Q(university_student_id__icontains=search)
+                | models.Q(department__icontains=search)
+            )
+
+        serializer = AdminStudentVerificationSerializer(
+            queryset,
+            many=True,
+            context={"request": request}
+        )
+
+        status_counts = {}
+
+        for status_value, status_label in StudentVerification.Status.choices:
+            if status_value == "NOT_SUBMITTED":
+                continue
+
+            status_counts[status_value.lower()] = queryset.model.objects.filter(
+                status=status_value
+            ).count()
+
+        return Response({
+            "success": True,
+            "message": "Student verification applications retrieved successfully.",
+            "count": queryset.count(),
+            "status_counts": status_counts,
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+# ==========================================
+# ADMIN STUDENT VERIFICATION DETAIL API
+# ==========================================
+
+class AdminStudentVerificationDetailAPIView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsPlatformAdmin,
+    ]
+
+    def get(self, request, verification_id):
+
+        verification = get_object_or_404(
+            StudentVerification.objects.select_related(
+                "student",
+                "student__user",
+                "university",
+                "reviewed_by",
+            ),
+            pk=verification_id
+        )
+
+        serializer = AdminStudentVerificationSerializer(
+            verification,
+            context={"request": request}
+        )
+
+        return Response({
+            "success": True,
+            "message": "Student verification details retrieved successfully.",
+            "data": serializer.data,
+        }, status=status.HTTP_200_OK)
+
+
+# ==========================================
+# ADMIN STUDENT VERIFICATION REVIEW API
+# ==========================================
+
+class AdminStudentVerificationReviewAPIView(APIView):
+
+    permission_classes = [
+        IsAuthenticated,
+        IsPlatformAdmin,
+    ]
+
+    def post(self, request, verification_id):
+
+        serializer = AdminStudentVerificationReviewSerializer(
+            data=request.data
+        )
+
+        serializer.is_valid(raise_exception=True)
+
+        decision = serializer.validated_data["decision"]
+        review_note = serializer.validated_data["review_note"]
+
+        with transaction.atomic():
+
+            verification = get_object_or_404(
+                StudentVerification.objects.select_for_update(),
+                pk=verification_id
+            )
+
+            # Do not review an unsubmitted application
+            if verification.status == StudentVerification.Status.NOT_SUBMITTED:
+                return Response({
+                    "success": False,
+                    "message": "This verification application has not been submitted.",
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Map admin decisions to model statuses
+            if decision == "UNDER_REVIEW":
+                verification.status = StudentVerification.Status.UNDER_REVIEW
+                verification.rejection_reason = ""
+
+            elif decision == "APPROVE":
+                verification.status = StudentVerification.Status.APPROVED
+                verification.rejection_reason = ""
+
+            elif decision == "REJECT":
+                verification.status = StudentVerification.Status.REJECTED
+                verification.rejection_reason = review_note
+
+            elif decision == "RESUBMIT_REQUIRED":
+                verification.status = StudentVerification.Status.RESUBMIT_REQUIRED
+                verification.rejection_reason = review_note
+
+            verification.reviewed_by = request.user
+            verification.reviewed_at = timezone.now()
+
+            verification.save(
+                update_fields=[
+                    "status",
+                    "rejection_reason",
+                    "reviewed_by",
+                    "reviewed_at",
+                    "updated_at",
+                ]
+            )
+
+        response_serializer = AdminStudentVerificationSerializer(
+            verification,
+            context={"request": request}
+        )
+
+        return Response({
+            "success": True,
+            "message": "Student verification reviewed successfully.",
+            "data": response_serializer.data,
         }, status=status.HTTP_200_OK)

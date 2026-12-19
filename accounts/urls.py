@@ -10,6 +10,9 @@ from .views import (
     ResendOTPAPIView,
     ForgotPasswordAPIView,
     ResetPasswordAPIView,
+    AdminUserListAPIView,
+    AdminUserDetailAPIView,
+    AdminUserStatusAPIView,
 )
 
 
@@ -59,4 +62,19 @@ path(
         ResetPasswordAPIView.as_view(),
         name="reset-password",
     ),
+    path(
+    "admin/users/",
+    AdminUserListAPIView.as_view(),
+    name="admin-user-list",
+),
+path(
+    "admin/users/<int:user_id>/",
+    AdminUserDetailAPIView.as_view(),
+    name="admin-user-detail",
+),
+path(
+    "admin/users/<int:user_id>/status/",
+    AdminUserStatusAPIView.as_view(),
+    name="admin-user-status",
+),
 ]

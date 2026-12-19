@@ -600,3 +600,94 @@ class ProfileMediaSerializer(serializers.ModelSerializer):
             )
 
         return value
+
+    # ==========================================
+# ADMIN STUDENT VERIFICATION SERIALIZERS
+# ==========================================
+
+class AdminStudentVerificationSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(
+        source="student.full_name",
+        read_only=True
+    )
+
+    student_email = serializers.EmailField(
+        source="student.user.email",
+        read_only=True
+    )
+
+    student_phone = serializers.CharField(
+        source="student.user.phone",
+        read_only=True
+    )
+
+    university_name = serializers.CharField(
+        source="university.name",
+        read_only=True
+    )
+
+    reviewed_by_email = serializers.EmailField(
+        source="reviewed_by.email",
+        read_only=True,
+        allow_null=True
+    )
+
+    class Meta:
+        model = StudentVerification
+        fields = [
+            "id",
+            "student",
+            "student_name",
+            "student_email",
+            "student_phone",
+            "university",
+            "university_name",
+            "department",
+            "university_student_id",
+            "graduation_year",
+            "method",
+            "university_email",
+            "document",
+            "status",
+            "rejection_reason",
+            "reviewed_by",
+            "reviewed_by_email",
+            "submitted_at",
+            "reviewed_at",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class AdminStudentVerificationReviewSerializer(serializers.Serializer):
+    decision = serializers.ChoiceField(
+        choices=[
+            ("UNDER_REVIEW", "Under Review"),
+            ("APPROVE", "Approve"),
+            ("REJECT", "Reject"),
+            ("RESUBMIT_REQUIRED", "Request Resubmission"),
+        ]
+    )
+
+    review_note = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        trim_whitespace=True
+    )
+
+    def validate(self, attrs):
+        decision = attrs["decision"]
+        review_note = attrs.get("review_note", "").strip()
+
+        if decision in ["REJECT", "RESUBMIT_REQUIRED"]:
+            if not review_note:
+                raise serializers.ValidationError({
+                    "review_note": (
+                        "A reason is required for rejection or resubmission."
+                    )
+                })
+
+        attrs["review_note"] = review_note
+
+        return attrs

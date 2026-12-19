@@ -5,7 +5,8 @@ from django.db.models import Max
 from django.utils import timezone
 from contracts.models import Contract
 from .models import WorkSubmission, SubmissionAttachment
-
+from notifications.services import NotificationService
+from wallets.services import WalletService
 
 class WorkSubmissionService:
 
@@ -73,6 +74,15 @@ class WorkSubmissionService:
                 file_name=uploaded_file.name,
             )
 
+        NotificationService.create_notification(
+            recipient=contract.brand.user,
+            notification_type="SUBMISSION",
+            title="New Work Submission",
+            message=f"A student has submitted work for your GIG: {contract.title}.",
+            related_object_type="WORK_SUBMISSION",
+            related_object_id=submission.id,
+        )
+
         return submission
 
     
@@ -132,6 +142,18 @@ class WorkSubmissionService:
                 update_fields=["status", "completed_at", "updated_at"]
             )
 
+            if contract.net_amount is None or contract.net_amount <= 0:
+                raise ValidationError(
+                    "Contract net amount must be greater than zero."
+                )
+
+            WalletService.credit_pending_earning(
+                student=contract.student,
+                amount=contract.net_amount,
+                reference=f"GIG-EARNING-CONTRACT-{contract.id}",
+                description=f"GIG earning for contract #{contract.id}",
+            )
+
         else:
             raise ValidationError(
                 "Invalid review decision."
@@ -150,6 +172,35 @@ class WorkSubmissionService:
                 "updated_at",
             ]
         )
+
+        if decision == "REQUEST_REVISION":
+            NotificationService.create_notification(
+                recipient=contract.student.user,
+                notification_type="REVISION",
+                title="Revision Requested",
+                message=f"Your submission for '{contract.title}' requires revision. Review note: {review_note}",
+                related_object_type="WORK_SUBMISSION",
+                related_object_id=submission.id,
+            )
+
+        elif decision == "APPROVE":
+            NotificationService.create_notification(
+                recipient=contract.student.user,
+                notification_type="APPROVAL",
+                title="Work Submission Approved",
+                message=f"Your work for '{contract.title}' has been approved. Your contract is now completed.",
+                related_object_type="WORK_SUBMISSION",
+                related_object_id=submission.id,
+            )
+
+            NotificationService.create_notification(
+                recipient=contract.brand.user,
+                notification_type="COMPLETION",
+                title="Contract Completed",
+                message=f"The contract for '{contract.title}' has been completed successfully.",
+                related_object_type="CONTRACT",
+                related_object_id=contract.id,
+            )
 
         return submission
 

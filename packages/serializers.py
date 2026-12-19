@@ -56,6 +56,17 @@ class SubscriptionSerializer(serializers.ModelSerializer):
         source="package.name",
         read_only=True,
     )
+    package_price = serializers.DecimalField(
+    source="package.price",
+    max_digits=10,
+    decimal_places=2,
+    read_only=True,
+    )
+
+    billing_cycle = serializers.CharField(
+        source="package.billing_cycle",
+        read_only=True,
+    )
 
     brand_name = serializers.CharField(
         source="brand.company_name",
@@ -70,6 +81,8 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "brand_name",
             "package",
             "package_name",
+            "package_price",
+            "billing_cycle",
             "status",
             "start_at",
             "end_at",

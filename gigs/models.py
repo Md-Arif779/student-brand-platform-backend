@@ -25,6 +25,10 @@ class GigCategory(models.Model):
 
 
 class Gig(models.Model):
+    GIG_TYPE_CHOICES = [
+        ("INDIVIDUAL", "Individual GIG"),
+        ("MEMBERSHIP", "Membership GIG"),
+    ]
 
     WORK_MODE_CHOICES = [
         ("REMOTE", "Remote"),
@@ -56,6 +60,19 @@ class Gig(models.Model):
         "brands.BrandProfile",
         on_delete=models.PROTECT,
         related_name="gigs",
+    )
+     # Membership Information
+    subscription = models.ForeignKey(
+        "packages.Subscription",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="gigs",
+    )
+    gig_type = models.CharField(
+        max_length=20,
+        choices=GIG_TYPE_CHOICES,
+        default="INDIVIDUAL",
     )
 
     # Basic Information
@@ -235,6 +252,12 @@ class GigApplication(models.Model):
     )
 
     cover_letter = models.TextField()
+    commission_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
 
     status = models.CharField(
         max_length=25,

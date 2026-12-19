@@ -1,9 +1,14 @@
+from decimal import Decimal, ROUND_HALF_UP
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
+
 from .models import Contract
+from commissions.services import CommissionService
+from notifications.services import NotificationService
+
 
 class ContractService:
-
     @staticmethod
     @transaction.atomic
     def create_contract_for_application(application):
@@ -21,6 +26,34 @@ class ContractService:
             )
 
         gig = application.gig
+
+        # Calculate student-level gross compensation.
+        gross_amount = CommissionService.calculate_gross_per_student(
+            gig
+        )
+
+        # Use the commission rate saved when the student applied.
+        if application.commission_rate is None:
+            raise ValidationError(
+                "This application has no commission rate snapshot. "
+                "A contract cannot be created."
+            )
+
+        commission_rate = application.commission_rate
+
+        if commission_rate < Decimal("0.00") or commission_rate > Decimal("100.00"):
+            raise ValidationError(
+                "The application commission rate is invalid."
+            )
+
+        commission_amount = (
+            gross_amount * commission_rate / Decimal("100")
+        ).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP,
+        )
+
+        net_amount = gross_amount - commission_amount
 
         # Snapshot GIG deliverables at contract creation time.
         deliverables = [
@@ -49,7 +82,10 @@ class ContractService:
             student=application.student,
             title=gig.title,
             description=gig.description,
-            compensation_amount=gig.compensation_amount,
+            compensation_amount=gross_amount,
+            commission_rate=commission_rate,
+            commission_amount=commission_amount,
+            net_amount=net_amount,
             currency=gig.currency,
             work_start_date=gig.work_start_date,
             submission_deadline=gig.submission_deadline,
@@ -59,5 +95,25 @@ class ContractService:
 
         contract.full_clean()
         contract.save()
+
+        # Notify the student.
+        NotificationService.create_notification(
+            recipient=contract.student.user,
+            notification_type="CONTRACT",
+            title="Your Contract Is Ready",
+            message=f"A contract has been created for your GIG: {contract.title}.",
+            related_object_type="CONTRACT",
+            related_object_id=contract.id,
+        )
+
+        # Notify the brand.
+        NotificationService.create_notification(
+            recipient=contract.brand.user,
+            notification_type="CONTRACT",
+            title="Contract Created Successfully",
+            message=f"A contract has been created for your GIG: {contract.title}.",
+            related_object_type="CONTRACT",
+            related_object_id=contract.id,
+        )
 
         return contract

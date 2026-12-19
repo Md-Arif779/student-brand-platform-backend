@@ -1,6 +1,6 @@
 from django.utils import timezone
 from rest_framework import serializers
-
+from commissions.services import CommissionService
 from .models import (
     GigCategory,
     Gig,
@@ -90,7 +90,10 @@ class GigModerationHistorySerializer(serializers.ModelSerializer):
 
 
 class GigSerializer(serializers.ModelSerializer):
-
+    gross_compensation = serializers.SerializerMethodField()
+    commission_rate = serializers.SerializerMethodField()
+    commission_amount = serializers.SerializerMethodField()
+    student_net_earning = serializers.SerializerMethodField()
     brand_name = serializers.CharField(
         source="brand.company_name",
         read_only=True,
@@ -110,6 +113,43 @@ class GigSerializer(serializers.ModelSerializer):
         many=True,
         read_only=True,
     )
+    def get_commission_data(self, obj):
+        if not hasattr(self, "_commission_data_cache"):
+            self._commission_data_cache = {}
+
+        if obj.pk not in self._commission_data_cache:
+            try:
+                gross_amount = (
+                    CommissionService.calculate_gross_per_student(obj)
+                )
+
+                self._commission_data_cache[obj.pk] = (
+                    CommissionService.calculate_commission(
+                        gross_amount=gross_amount,
+                        gig=obj,
+                    )
+                )
+
+            except Exception:
+                self._commission_data_cache[obj.pk] = None
+
+        return self._commission_data_cache[obj.pk]
+
+    def get_gross_compensation(self, obj):
+        data = self.get_commission_data(obj)
+        return data["gross_amount"] if data else None
+
+    def get_commission_rate(self, obj):
+        data = self.get_commission_data(obj)
+        return data["commission_rate"] if data else None
+
+    def get_commission_amount(self, obj):
+        data = self.get_commission_data(obj)
+        return data["commission_amount"] if data else None
+
+    def get_student_net_earning(self, obj):
+        data = self.get_commission_data(obj)
+        return data["net_amount"] if data else None
 
     def get_fields(self):
 
@@ -161,6 +201,8 @@ class GigSerializer(serializers.ModelSerializer):
             "country",
             "city",
             "area",
+            "gig_type",
+            "subscription",
             "application_deadline",
             "work_start_date",
             "submission_deadline",
@@ -168,6 +210,10 @@ class GigSerializer(serializers.ModelSerializer):
             "applicant_limit",
             "compensation_type",
             "compensation_amount",
+            "gross_compensation",
+            "commission_rate",
+            "commission_amount",
+            "student_net_earning",
             "currency",
             "payment_terms",
             "deliverables",
@@ -188,6 +234,7 @@ class GigSerializer(serializers.ModelSerializer):
             "brand",
             "brand_name",
             "category_name",
+            "subscription",
             "moderation_history",
             "status",
             "reviewer",

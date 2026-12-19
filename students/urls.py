@@ -15,6 +15,9 @@ from .views import (
     StudentSocialProfileListCreateAPIView,
     StudentSocialProfileDetailAPIView,
     StudentProfileMediaAPIView,
+    AdminStudentVerificationListAPIView,
+    AdminStudentVerificationDetailAPIView,
+    AdminStudentVerificationReviewAPIView,
     )
 
 urlpatterns = [
@@ -96,5 +99,23 @@ urlpatterns = [
     "profile-media/",
     StudentProfileMediaAPIView.as_view(),
     name="student-profile-media"
+    ),
+        # Admin Student Verification Management
+    path(
+        "admin/verifications/",
+        AdminStudentVerificationListAPIView.as_view(),
+        name="admin-student-verification-list",
+    ),
+
+    path(
+        "admin/verifications/<int:verification_id>/",
+        AdminStudentVerificationDetailAPIView.as_view(),
+        name="admin-student-verification-detail",
+    ),
+
+    path(
+        "admin/verifications/<int:verification_id>/review/",
+        AdminStudentVerificationReviewAPIView.as_view(),
+        name="admin-student-verification-review",
     ),
     ]

@@ -1,5 +1,6 @@
 
 from django.shortcuts import get_object_or_404
+from django.db.models import Q
 
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
@@ -17,7 +18,6 @@ class ContractListAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-
         user = request.user
 
         contracts = Contract.objects.select_related(
@@ -33,10 +33,7 @@ class ContractListAPIView(APIView):
 
         # Brand can view only its own contracts.
         elif user.role == "BRAND":
-
-            brand = BrandProfile.objects.filter(
-                user=user
-            ).first()
+            brand = BrandProfile.objects.filter(user=user).first()
 
             if not brand:
                 return Response({
@@ -45,16 +42,11 @@ class ContractListAPIView(APIView):
                     "data": None,
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            contracts = contracts.filter(
-                brand=brand
-            )
+            contracts = contracts.filter(brand=brand)
 
         # Student can view only their own contracts.
         elif user.role == "STUDENT":
-
-            student = StudentProfile.objects.filter(
-                user=user
-            ).first()
+            student = StudentProfile.objects.filter(user=user).first()
 
             if not student:
                 return Response({
@@ -63,17 +55,37 @@ class ContractListAPIView(APIView):
                     "data": None,
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            contracts = contracts.filter(
-                student=student
-            )
+            contracts = contracts.filter(student=student)
 
-        # All other roles are denied.
         else:
             return Response({
                 "success": False,
                 "message": "You do not have permission to view contracts.",
                 "data": None,
             }, status=status.HTTP_403_FORBIDDEN)
+
+        # Status filter
+        status_filter = request.query_params.get("status", "").strip()
+
+        if status_filter and status_filter.upper() != "ALL":
+            contracts = contracts.filter(
+                status=status_filter.upper()
+            )
+
+        # Search filter
+        search = request.query_params.get("search", "").strip()
+
+        if search:
+            contracts = contracts.filter(
+                Q(contract_number__icontains=search)
+                | Q(title__icontains=search)
+                | Q(gig__title__icontains=search)
+                | Q(brand__company_name__icontains=search)
+                | Q(student__full_name__icontains=search)
+            )
+
+        # Latest contracts first
+        contracts = contracts.order_by("-created_at")
 
         serializer = ContractSerializer(
             contracts,
@@ -83,6 +95,7 @@ class ContractListAPIView(APIView):
         return Response({
             "success": True,
             "message": "Contracts retrieved successfully.",
+            "count": contracts.count(),
             "data": serializer.data,
         }, status=status.HTTP_200_OK)
 
@@ -91,7 +104,6 @@ class ContractDetailAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-
         user = request.user
 
         contracts = Contract.objects.select_related(
@@ -107,10 +119,7 @@ class ContractDetailAPIView(APIView):
 
         # Brand can view only its own contracts.
         elif user.role == "BRAND":
-
-            brand = BrandProfile.objects.filter(
-                user=user
-            ).first()
+            brand = BrandProfile.objects.filter(user=user).first()
 
             if not brand:
                 return Response({
@@ -119,16 +128,11 @@ class ContractDetailAPIView(APIView):
                     "data": None,
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            contracts = contracts.filter(
-                brand=brand
-            )
+            contracts = contracts.filter(brand=brand)
 
         # Student can view only their own contracts.
         elif user.role == "STUDENT":
-
-            student = StudentProfile.objects.filter(
-                user=user
-            ).first()
+            student = StudentProfile.objects.filter(user=user).first()
 
             if not student:
                 return Response({
@@ -137,11 +141,8 @@ class ContractDetailAPIView(APIView):
                     "data": None,
                 }, status=status.HTTP_404_NOT_FOUND)
 
-            contracts = contracts.filter(
-                student=student
-            )
+            contracts = contracts.filter(student=student)
 
-        # All other roles are denied.
         else:
             return Response({
                 "success": False,
@@ -149,8 +150,6 @@ class ContractDetailAPIView(APIView):
                 "data": None,
             }, status=status.HTTP_403_FORBIDDEN)
 
-        # Return 404 if the contract does not exist
-        # or does not belong to the current user.
         contract = get_object_or_404(
             contracts,
             pk=pk
