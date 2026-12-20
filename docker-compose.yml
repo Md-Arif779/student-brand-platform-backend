@@ -1,0 +1,22 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: student-brand-backend
+    image: student-brand-backend
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - .:/app
+    environment:
+      SECRET_KEY: "${SECRET_KEY:-django-insecure-local-docker-only}"
+      DEBUG: "${DEBUG:-1}"
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-localhost,127.0.0.1}"
+      SSLCOMMERZ_STORE_ID: "${SSLCOMMERZ_STORE_ID:-}"
+      SSLCOMMERZ_STORE_PASSWORD: "${SSLCOMMERZ_STORE_PASSWORD:-}"
+      SSLCOMMERZ_IS_SANDBOX: "${SSLCOMMERZ_IS_SANDBOX:-1}"
+      SSLCOMMERZ_SESSION_TIMEOUT_MINUTES: "${SSLCOMMERZ_SESSION_TIMEOUT_MINUTES:-30}"
+      FRONTEND_BASE_URL: "${FRONTEND_BASE_URL:-http://localhost:5173}"
+      BACKEND_PUBLIC_URL: "${BACKEND_PUBLIC_URL:-}"
+      

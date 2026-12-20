@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+*.sqlite3
+venv/
+.venv/
+env/
+staticfiles/
+media/
