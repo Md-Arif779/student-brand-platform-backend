@@ -23,7 +23,7 @@ DEBUG = config(
 
 ALLOWED_HOSTS = config(
     "ALLOWED_HOSTS",
-    default="127.0.0.1,localhost",
+    default="127.0.0.1,localhost,reachket.com,www.reachket.com",
     cast=lambda value: [
         host.strip()
         for host in value.split(",")
